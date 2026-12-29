@@ -7,6 +7,8 @@ python probar.py                                   # pruebas, sin modelos
 python medir.py qwen3.5:9b --repeticiones 10       # mide un modelo de Ollama
 python medir.py sonnet --repeticiones 5            # mide Claude; gasta cuota del plan
 python analizar.py                                 # aplica la regla
+python sesiones.py                                 # planes largos en sesiones, con Claude; gasta cuota
+python sesiones.py --resumen                       # solo muestra lo ya medido
 ```
 
 Si se corta, la misma orden sigue donde iba. Para medir desde cero, guarda antes `resultados.jsonl` con otro nombre.
