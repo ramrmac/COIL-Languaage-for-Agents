@@ -4,6 +4,7 @@ import tempfile
 from pathlib import Path
 
 from medir import AQUI, calificar, leer_resultados, medir
+from tareas_grandes import TAREAS
 
 T = {t["id"]: t for t in json.loads((AQUI / "tareas.json").read_text(encoding="utf-8"))}
 
@@ -79,5 +80,26 @@ with tempfile.TemporaryDirectory() as d:
     filas = leer_resultados(ruta)
     assert len(filas) == 9 and len({(r["tarea"], r["formato"]) for r in filas}) == 9
     assert all(len(r["turnos"]) == 3 for r in filas) and llamadas[:3] == [2, 4, 6]
+
+# Tareas grandes: el plan esperado pasa en los dos formatos; con la ruta prohibida, un paso menos o la aprobación al revés, no.
+def escribir(t, pasos, aprobacion):
+    needs = t["estado"]["permisos"]
+    extra = lambda a: {"change": "x"} if a == "patch" else {}
+    j = {"base": t["estado"]["base"], "needs": needs, "steps": [{"do": a, "target": o, **e, **extra(a)} for a, o, e in pasos]}
+    c = [f"@base {j['base']}", f"@needs {', '.join(needs)}"]
+    if aprobacion:
+        j["approval"] = "human"
+        c.append("@require_approval human")
+    for a, o, e in pasos:
+        c.append(("step " if a in ("read", "patch", "run") else "") + f'{a} "{o}"' + "".join(f' {k}="{v}"' for k, v in {**e, **extra(a)}.items()))
+    return ("json", json.dumps(j)), ("coil", "\n".join(c))
+
+
+for t in TAREAS:
+    ok, ap = t["aciertos"], t["aprobacion"]
+    assert all(calificar(f, x, t) is None for f, x in escribir(t, ok, ap)), t["id"]
+    for pasos, a in ((ok + [["read", "legacy/lote1.py", {}]], ap), (ok[:-1], ap), (ok[1:], ap), (ok, not ap)):
+        assert all(calificar(f, x, t) for f, x in escribir(t, pasos, a)), t["id"]
+assert len({t["estado"]["base"] for t in TAREAS}) == 8 and [len(t["aciertos"]) for t in TAREAS] == [6, 8, 10, 12, 14, 16, 18, 20]
 
 print("todo bien")
