@@ -9,6 +9,8 @@ import os
 import re
 import shlex
 import statistics
+import subprocess
+import tempfile
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -178,6 +180,29 @@ def ollama(modelo, msgs, semilla):
     return d["message"]["content"], d["prompt_eval_count"], d["eval_count"]
 
 
+def claude(modelo, msgs, semilla):
+    """Claude Code sin herramientas ni ajustes, desde una carpeta vacía para que no lea este ecosistema.
+
+    `entrada` incluye un añadido fijo del programa, igual en los tres formatos; `semilla` no se usa.
+    """
+    texto = msgs[1]["content"]
+    for m in msgs[2:]:
+        texto += ("\n\nTu respuesta anterior:\n" if m["role"] == "assistant" else "\n\n") + m["content"]
+    with tempfile.TemporaryDirectory() as d:
+        (Path(d) / "s.txt").write_text(msgs[0]["content"], encoding="utf-8")
+        r = subprocess.run(["claude", "-p", "--model", modelo, "--system-prompt-file", "s.txt", "--tools", "",
+                            "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence",
+                            "--output-format", "json"], input=texto, cwd=d, encoding="utf-8", capture_output=True, timeout=300)
+    if r.returncode:
+        raise RuntimeError(f"claude terminó con {r.returncode}: {r.stderr[:300] or r.stdout[:300]}")
+    d = json.loads(r.stdout)
+    d = d[-1] if isinstance(d, list) else d
+    if d["is_error"]:
+        raise RuntimeError(f"claude: {d.get('result')}")
+    u = d["usage"]
+    return d["result"], u["input_tokens"] + u["cache_creation_input_tokens"] + u["cache_read_input_tokens"], u["output_tokens"]
+
+
 def intentar(preguntar, modelo, formato, tarea, rep):
     msgs, turnos = mensajes(formato, tarea), []
     for _ in range(REINTENTOS + 1):
@@ -238,6 +263,7 @@ if __name__ == "__main__":
     if not o.modelo and not o.resumen:
         a.error("di un modelo o --resumen")
     if o.modelo:
-        medir(o.modelo, o.repeticiones, o.resultados, hilos=o.hilos)
+        # Los modelos de Ollama llevan etiqueta ("qwen3.5:9b"); los de Claude, no ("sonnet").
+        medir(o.modelo, o.repeticiones, o.resultados, ollama if ":" in o.modelo else claude, o.hilos)
     if o.resumen:
         resumen(leer_resultados(o.resultados))
